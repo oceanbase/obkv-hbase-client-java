@@ -295,7 +295,7 @@ public class OHBufferedMutatorImpl implements BufferedMutator {
      * Only 4_2_5 BP1 - 4_3_0 and after 4_3_4 support multi-cf
      * */
     boolean isMultiFamilySupport() {
-        return OHTable.isMultiFamilyWriteSupport();
+        return ohTable.supportsMultiFamilyWrite();
     }
 
     /**

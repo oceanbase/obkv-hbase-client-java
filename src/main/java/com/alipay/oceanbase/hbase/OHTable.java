@@ -17,6 +17,7 @@
 
 package com.alipay.oceanbase.hbase;
 
+import com.alipay.oceanbase.rpc.ObVersionInfo;
 import com.alipay.oceanbase.hbase.exception.FeatureNotSupportedException;
 import com.alipay.oceanbase.hbase.exception.OperationTimeoutException;
 import com.alipay.oceanbase.hbase.execute.ServerCallable;
@@ -599,7 +600,7 @@ public class OHTable implements HTableInterface {
                     newGets.add(newGet);
                 }
                 Result[] results = new Result[newGets.size()];
-                if (ObGlobal.isHBaseBatchGetSupport()) { // get only supported in BatchSupport version
+                if (targetVersion().isHBaseBatchGetSupport()) { // get only supported in BatchSupport version
                     innerBatchImpl(newGets, results, opType);
                 } else {
                     for (int i = 0; i < newGets.size(); i++) {
@@ -788,7 +789,7 @@ public class OHTable implements HTableInterface {
             }
         }
         obTableClient.setRuntimeBatchExecutor(executePool);
-        if (!ObGlobal.isHBaseBatchSupport()) {
+        if (!targetVersion().isHBaseBatchSupport()) {
             BatchError batchError = new BatchError();
             try {
                 compatOldServerBatch(actions, results, batchError);
@@ -1231,8 +1232,9 @@ public class OHTable implements HTableInterface {
 
     private Result innerGetImpl(final Get get, OHOperationType opType) throws IOException {
         if (get.getFamilyMap().keySet().isEmpty()) {
-            if (!FeatureSupport.isEmptyFamilySupported()) {
-                throw new FeatureNotSupportedException("empty family get not supported yet within observer version: " + ObGlobal.obVsnString());
+            ObVersionInfo version = targetVersion();
+            if (!FeatureSupport.isEmptyFamilySupported(version)) {
+                throw new FeatureNotSupportedException("empty family get not supported yet within observer version: " + version.obVsnString());
             }
             // check nothing, use table group;
         } else {
@@ -1321,7 +1323,7 @@ public class OHTable implements HTableInterface {
             @Override
             Result[] execute() throws IOException {
                 Result[] results = new Result[gets.size()];
-                if (ObGlobal.isHBaseBatchGetSupport()) { // get only supported in BatchSupport version
+                if (targetVersion().isHBaseBatchGetSupport()) { // get only supported in BatchSupport version
                     innerBatchImpl(gets, results, opType);
                 } else {
                     List<Future<Result>> futures = new ArrayList<>(gets.size());
@@ -1360,8 +1362,9 @@ public class OHTable implements HTableInterface {
             @Override
             ResultScanner execute() throws IOException {
                 if (scan.getFamilyMap().keySet().isEmpty()) {
-                    if (!FeatureSupport.isEmptyFamilySupported()) {
-                        throw new FeatureNotSupportedException("empty family scan not supported yet within observer version: " + ObGlobal.obVsnString());
+                    ObVersionInfo version = targetVersion();
+                    if (!FeatureSupport.isEmptyFamilySupported(version)) {
+                        throw new FeatureNotSupportedException("empty family scan not supported yet within observer version: " + version.obVsnString());
                     }
                     // check nothing, use table group;
                 } else {
@@ -1624,7 +1627,7 @@ public class OHTable implements HTableInterface {
     public void validatePutMutation(Put put) {
         NavigableMap<byte[], List<Cell>> familyCellMap = put.getFamilyCellMap();
         validatePut(put, familyCellMap, maxKeyValueSize);
-        if (isMultiFamilyWriteSupport()) {
+        if (supportsMultiFamilyWrite()) {
             checkFamilyViolation(familyCellMap.keySet(), true);
         } else {
             checkFamilyViolationForOneFamily(familyCellMap.keySet());
@@ -1634,12 +1637,21 @@ public class OHTable implements HTableInterface {
     /**
      * Same multi-CF capability gate as OHBufferedMutatorImpl historically used.
      */
+    @Deprecated
     public static boolean isMultiFamilyWriteSupport() {
-        long multiCfSince425Bp1 = ObGlobal.calcVersion(4, (short) 2, (byte) 5, (byte) 1);
-        long before430 = ObGlobal.calcVersion(4, (short) 3, (byte) 0, (byte) 0);
-        long multiCfSince434 = ObGlobal.calcVersion(4, (short) 3, (byte) 4, (byte) 0);
-        return (ObGlobal.OB_VERSION >= multiCfSince425Bp1 && ObGlobal.OB_VERSION < before430)
-               || (ObGlobal.OB_VERSION >= multiCfSince434);
+        return isMultiFamilyWriteSupport(ObGlobal.legacyVersion());
+    }
+
+    private ObVersionInfo targetVersion() {
+        return ObVersionInfo.orUnknown(obTableClient.getVersionInfo());
+    }
+
+    public boolean supportsMultiFamilyWrite() {
+        return isMultiFamilyWriteSupport(targetVersion());
+    }
+
+    static boolean isMultiFamilyWriteSupport(ObVersionInfo version) {
+        return ObVersionInfo.orUnknown(version).isMultiFamilyWriteSupport();
     }
 
     /**
@@ -2702,7 +2714,7 @@ public class OHTable implements HTableInterface {
             posInList++;
             if (row instanceof Get) {
                 getOperationNum++;
-                if (!ObGlobal.isHBaseBatchGetSupport()) {
+                if (!targetVersion().isHBaseBatchGetSupport()) {
                     throw new FeatureNotSupportedException("server does not support batch get");
                 }
                 ++singleOpResultNum;
@@ -3088,7 +3100,7 @@ public class OHTable implements HTableInterface {
 
     public byte[][] getStartKeys() throws IOException {
         byte[][] startKeys = new byte[0][];
-        if (ObGlobal.isHBaseAdminSupport()) {
+        if (targetVersion().isHBaseAdminSupport()) {
             // 4.3.5.3 and above, OCP and ODP mode use regionLocator to getStartKeys
             if (regionLocator == null) {
                 OHRegionLocatorExecutor executor = new OHRegionLocatorExecutor(tableNameString,
@@ -3114,7 +3126,7 @@ public class OHTable implements HTableInterface {
 
     public byte[][] getEndKeys() throws IOException {
         byte[][] endKeys = new byte[0][];
-        if (ObGlobal.isHBaseAdminSupport()) {
+        if (targetVersion().isHBaseAdminSupport()) {
             // 4.3.5.3 and above, OCP and ODP mode use regionLocator to getEndKeys
             if (regionLocator == null) {
                 OHRegionLocatorExecutor executor = new OHRegionLocatorExecutor(tableNameString,
@@ -3139,7 +3151,7 @@ public class OHTable implements HTableInterface {
     }
 
     public Pair<byte[][], byte[][]> getStartEndKeys() throws IOException {
-        if (ObGlobal.isHBaseAdminSupport()) {
+        if (targetVersion().isHBaseAdminSupport()) {
             // 4.3.5.3 and above, OCP and ODP mode use regionLocator to getStartEndKeys
             if (regionLocator == null) {
                 OHRegionLocatorExecutor executor = new OHRegionLocatorExecutor(tableNameString, obTableClient);
