@@ -19,6 +19,7 @@ package com.alipay.oceanbase.hbase.util;
 
 import com.alipay.oceanbase.rpc.ObGlobal;
 import com.alipay.oceanbase.rpc.ObTableClient;
+import com.alipay.oceanbase.rpc.ObVersionInfo;
 import com.alipay.oceanbase.rpc.protocol.payload.impl.execute.OHOperationType;
 import org.apache.hadoop.classification.InterfaceAudience;
 import org.apache.hadoop.hbase.Cell;
@@ -125,16 +126,10 @@ public class OHBaseFuncUtils {
             return false;
         }
         
-        if (tableClient.isOdpMode()) {
-            // server version support and distributed capacity is enabled and odp version support
-            return ObGlobal.isHBasePutPerfSupport()
-                   && tableClient.getServerCapacity().isSupportDistributedExecute()
-                   && ObGlobal.OB_PROXY_VERSION >= ObGlobal.OB_PROXY_VERSION_4_3_6_0;
-        } else {
-            // server version support and distributed capacity is enabled
-            return ObGlobal.isHBasePutPerfSupport()
-                   && tableClient.getServerCapacity().isSupportDistributedExecute();
-        }
+        ObVersionInfo version = ObVersionInfo.orUnknown(tableClient.getVersionInfo());
+        return version.isHBasePutPerfSupport()
+               && (!tableClient.isOdpMode() || version.getProxyVersion() >= ObGlobal.OB_PROXY_VERSION_4_3_6_0)
+               && tableClient.getServerCapacity().isSupportDistributedExecute();
     }
 
     public static boolean isAllPut(OHOperationType opType, List<? extends Row> actions) {
@@ -158,7 +153,8 @@ public class OHBaseFuncUtils {
     public static boolean serverCanRetry(ObTableClient tableClient) {
         if (tableClient.isOdpMode()) {
             // ODP mode needs to check proxy version
-            return ObGlobal.OB_PROXY_VERSION >= ObGlobal.OB_PROXY_VERSION_4_3_6_0;
+            ObVersionInfo version = ObVersionInfo.orUnknown(tableClient.getVersionInfo());
+            return version.getProxyVersion() >= ObGlobal.OB_PROXY_VERSION_4_3_6_0;
         } else {
             // OCP mode directly return true, server will do the check
             return true;
@@ -166,14 +162,10 @@ public class OHBaseFuncUtils {
     }
 
     public static boolean needTabletId(ObTableClient tableClient) {
-        if (tableClient.isOdpMode()) {
-            return ObGlobal.isDistributeNeedTabletIdSupport()
-                   && ObGlobal.OB_PROXY_VERSION >= ObGlobal.OB_PROXY_VERSION_4_3_6_0
-                   && tableClient.getServerCapacity().isSupportDistributedExecute();
-        } else {
-            return ObGlobal.isDistributeNeedTabletIdSupport()
-                   && tableClient.getServerCapacity().isSupportDistributedExecute();
-        }
+        ObVersionInfo version = ObVersionInfo.orUnknown(tableClient.getVersionInfo());
+        return version.isDistributeNeedTabletIdSupport()
+               && (!tableClient.isOdpMode() || version.getProxyVersion() >= ObGlobal.OB_PROXY_VERSION_4_3_6_0)
+               && tableClient.getServerCapacity().isSupportDistributedExecute();
     }
 
     // names concatenated by periods

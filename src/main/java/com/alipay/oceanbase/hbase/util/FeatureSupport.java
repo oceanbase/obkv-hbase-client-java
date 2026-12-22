@@ -1,14 +1,16 @@
 package com.alipay.oceanbase.hbase.util;
 
-import static com.alipay.oceanbase.rpc.ObGlobal.OB_VERSION;
-import static com.alipay.oceanbase.rpc.ObGlobal.calcVersion;
-
+import com.alipay.oceanbase.rpc.ObGlobal;
+import com.alipay.oceanbase.rpc.ObVersionInfo;
 
 public class FeatureSupport {
     // check empty family get/scan supported
+    @Deprecated
     public static boolean isEmptyFamilySupported() {
-        return (OB_VERSION >= calcVersion(4, 2, 3, 0)
-                && OB_VERSION < calcVersion(4, 3, 0, 0))
-                || (OB_VERSION > calcVersion(4, 3, 4, 0));
+        return isEmptyFamilySupported(ObGlobal.legacyVersion());
+    }
+
+    public static boolean isEmptyFamilySupported(ObVersionInfo version) {
+        return ObVersionInfo.orUnknown(version).isEmptyFamilySupported();
     }
 }
