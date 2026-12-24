@@ -26,7 +26,7 @@ import com.alipay.oceanbase.hbase.metrics.OHMetrics;
 import com.alipay.oceanbase.hbase.result.ClientStreamScanner;
 import com.alipay.oceanbase.hbase.result.OHBaseResultCell;
 import com.alipay.oceanbase.hbase.util.*;
-import com.alipay.oceanbase.rpc.ObGlobal;
+import com.alipay.oceanbase.rpc.ObVersionInfo;
 import com.alipay.oceanbase.rpc.ObTableClient;
 import com.alipay.oceanbase.rpc.util.ObBytesString;
 import com.alipay.oceanbase.rpc.exception.ObTableException;
@@ -597,23 +597,22 @@ public class OHTable implements Table {
             boolean[] execute() throws IOException {
                 boolean[] ret = new boolean[gets.size()];
                 List<Get> newGets = new ArrayList<>(gets.size());
-                // if just checkExistOnly, batch get will not return any result or row count
-                // therefore we have to set checkExistOnly as false and so the result can be returned
                 for (Get get : gets) {
                     Get newGet = new Get(get);
                     newGet.setCheckExistenceOnly(true);
                     newGets.add(newGet);
                 }
-                Result[] results = new Result[newGets.size()];
-                if (ObGlobal.isHBaseBatchGetSupport()) { // get only supported in BatchSupport version
+                if (targetVersion().isHBaseBatchGetSupport()) {
+                    Result[] results = new Result[newGets.size()];
                     innerBatchImpl(newGets, results, opType);
-                } else {
-                    for (int i = 0; i < newGets.size(); i++) {
-                        results[i] = innerGetImpl(newGets.get(i), opType); // still use list type even executing gets one by one in loop
+                    for (int i = 0; i < results.length; i++) {
+                        ret[i] = !results[i].isEmpty();
                     }
-                }
-                for (int i = 0; i < results.length; ++i) {
-                    ret[i] = !results[i].isEmpty();
+                } else {
+                    // Existence-only Get returns an explicit flag without cells.
+                    for (int i = 0; i < newGets.size(); i++) {
+                        ret[i] = innerGetImpl(newGets.get(i), opType).getExists();
+                    }
                 }
                 return ret;
             }
@@ -794,7 +793,7 @@ public class OHTable implements Table {
             }
         }
         obTableClient.setRuntimeBatchExecutor(executePool);
-        if (!ObGlobal.isHBaseBatchSupport()) {
+        if (!targetVersion().isHBaseBatchSupport()) {
             BatchError batchError = new BatchError();
             try {
                 compatOldServerBatch(actions, results, batchError);
@@ -1208,8 +1207,9 @@ public class OHTable implements Table {
 
     private Result innerGetImpl(final Get get, OHOperationType opType) throws IOException {
         if (get.getFamilyMap().keySet().isEmpty()) {
-            if (!FeatureSupport.isEmptyFamilySupported()) {
-                throw new FeatureNotSupportedException("empty family get not supported yet within observer version: " + ObGlobal.obVsnString());
+            ObVersionInfo version = targetVersion();
+            if (!FeatureSupport.isEmptyFamilySupported(version)) {
+                throw new FeatureNotSupportedException("empty family get not supported yet within observer version: " + version.obVsnString());
             }
             // check nothing, use table group;
         } else {
@@ -1300,7 +1300,7 @@ public class OHTable implements Table {
             @Override
             Result[] execute() throws IOException {
                 Result[] results = new Result[gets.size()];
-                if (ObGlobal.isHBaseBatchGetSupport()) { // get only supported in BatchSupport version
+                if (targetVersion().isHBaseBatchGetSupport()) { // get only supported in BatchSupport version
                     innerBatchImpl(gets, results, opType);
                 } else {
                     List<Future<Result>> futures = new ArrayList<>(gets.size());
@@ -1329,8 +1329,9 @@ public class OHTable implements Table {
             @Override
             ResultScanner execute() throws IOException {
                 if (scan.getFamilyMap().keySet().isEmpty()) {
-                    if (!FeatureSupport.isEmptyFamilySupported()) {
-                        throw new FeatureNotSupportedException("empty family scan not supported yet within observer version: " + ObGlobal.obVsnString());
+                    ObVersionInfo version = targetVersion();
+                    if (!FeatureSupport.isEmptyFamilySupported(version)) {
+                        throw new FeatureNotSupportedException("empty family scan not supported yet within observer version: " + version.obVsnString());
                     }
                     // check nothing, use table group;
                 } else {
@@ -2602,7 +2603,7 @@ public class OHTable implements Table {
             posInList++;
             if (row instanceof Get) {
                 getOperationNum++;
-                if (!ObGlobal.isHBaseBatchGetSupport()) {
+                if (!targetVersion().isHBaseBatchGetSupport()) {
                     throw new FeatureNotSupportedException("server does not support batch get");
                 }
                 ++singleOpResultNum;
@@ -2967,9 +2968,13 @@ public class OHTable implements Table {
         }
     }
 
+    private ObVersionInfo targetVersion() {
+        return ObVersionInfo.orUnknown(obTableClient.getVersionInfo());
+    }
+
     public byte[][] getStartKeys() throws IOException {
         byte[][] startKeys = new byte[0][];
-        if (ObGlobal.isHBaseAdminSupport()) {
+        if (targetVersion().isHBaseAdminSupport()) {
             // 4.3.5.3 and above, OCP and ODP mode use regionLocator to getStartKeys
             if (regionLocator == null) {
                 OHRegionLocatorExecutor executor = new OHRegionLocatorExecutor(tableNameString, obTableClient);
@@ -2992,7 +2997,7 @@ public class OHTable implements Table {
 
     public byte[][] getEndKeys() throws IOException {
         byte[][] endKeys = new byte[0][];
-        if (ObGlobal.isHBaseAdminSupport()) {
+        if (targetVersion().isHBaseAdminSupport()) {
             // 4.3.5.3 and above, OCP and ODP mode use regionLocator to getEndKeys
             if (regionLocator == null) {
                 OHRegionLocatorExecutor executor = new OHRegionLocatorExecutor(tableNameString, obTableClient);
@@ -3014,7 +3019,7 @@ public class OHTable implements Table {
     }
 
     public Pair<byte[][], byte[][]> getStartEndKeys() throws IOException {
-        if (ObGlobal.isHBaseAdminSupport()) {
+        if (targetVersion().isHBaseAdminSupport()) {
             // 4.3.5.3 and above, OCP and ODP mode use regionLocator to getStartEndKeys
             if (regionLocator == null) {
                 OHRegionLocatorExecutor executor = new OHRegionLocatorExecutor(tableNameString, obTableClient);
