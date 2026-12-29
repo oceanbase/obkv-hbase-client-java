@@ -1,0 +1,14 @@
+pom.xml
+  h_1cb3ac17cffb9e 7,30,431
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "ab6cfda576b1386f1a7a0f3a3fd640c93bce3648",
+  "prompts": {},
+  "humans": {
+    "h_1cb3ac17cffb9e": {
+      "author": "junye <xf375358@oceanbase.com>"
+    }
+  }
+}
